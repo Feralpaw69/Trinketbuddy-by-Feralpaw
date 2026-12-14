@@ -2,7 +2,7 @@
 
 ![TrinketBuddy in-game](images/trinketbuddy-example.png)
 
-> World of Warcraft **3.3.5a (WotLK)** addon · made by **feralpaw** · version **1.2.3**
+> World of Warcraft **3.3.5a (WotLK)** addon · made by **feralpaw** · version **1.2.4**
 
 **Fast jump:** [Features](#features) | [Install](#install) | [Moving icons](#moving-icons) | [Glow](#glow) | [Group frame](#group-frame) | [Profiles](#profiles) | [Mouse controls](#mouse-controls) | [Commands](#commands) | [Options](#options) | [Changelog](#changelog)
 
@@ -168,6 +168,7 @@ Out of combat, hold the modifier and click an icon:
 | `/tb load <name>` | Load a profile |
 | `/tb delete <name>` | Delete a profile |
 | `/tb profiles` | List all profiles |
+| `/tb items` | Show what each icon tracks (for server items that aren't recognised) |
 | `/tb reset` | Back to defaults (reloads the UI, profiles are kept) |
 | `/tb help` | Show all commands |
 
@@ -185,6 +186,11 @@ Esc → Interface → AddOns → **TrinketBuddy** (or `/tb`):
 ---
 
 ## Changelog
+
+### 1.2.4 (2026-12-14)
+- Upgraded server items are recognised even when the name has extras ("Ascended ...", "... (219)", "... II"); e.g. the 219 versions of the Naxx 213 trinkets
+- If the server renamed the proc buff too, it is found by its icon
+- New command `/tb items`: shows what each icon tracks and your active buffs (to report items that aren't recognised)
 
 ### 1.2.3 (2026-11-07)
 - Boss-kill reset now waits until the whole encounter is over (combat ends and no boss of the fight is alive), so multi-boss fights like the Four Horsemen reset only once, and wipes don't reset

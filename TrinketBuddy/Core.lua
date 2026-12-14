@@ -400,16 +400,42 @@ end
 -- Tracking
 ---------------------------------------------------------------------------
 
-local auraCount, auraDur, auraExp, auraByName = {}, {}, {}, {}
+-- Names of upgraded server items can differ a little ("Dying Curse", "Ascended Dying Curse",
+-- "Dying Curse (219)", "Dying Curse II"): compare a cleaned-up lower-case form.
+local UPGRADE_WORDS = { ascended = true, upgraded = true, empowered = true, heroic = true,
+    i = true, ii = true, iii = true, iv = true, v = true }
+local function Norm(name)
+    if not name then return end
+    name = name:lower():gsub("%b()", " "):gsub("%b[]", " "):gsub("[%d%+%-]+", " ")
+    local words = {}
+    for w in name:gmatch("[^%s,:]+") do
+        if not UPGRADE_WORDS[w] then words[#words + 1] = w end
+    end
+    return table.concat(words, " ")
+end
+ns.Norm = Norm
+
+local nameMap
+local function BaseItem(id)
+    if not nameMap then
+        nameMap = {}
+        for n, base in pairs(D.NAMES) do nameMap[Norm(n)] = base end
+    end
+    local name = id and GetItemInfo(id)
+    return name and nameMap[Norm(name)]
+end
+
+local auraCount, auraDur, auraExp, auraByName, auraByIcon = {}, {}, {}, {}, {}
 
 local function ScanAuras()
-    wipe(auraCount); wipe(auraDur); wipe(auraExp); wipe(auraByName)
+    wipe(auraCount); wipe(auraDur); wipe(auraExp); wipe(auraByName); wipe(auraByIcon)
     for i = 1, 40 do
-        local name, _, _, count, _, dur, exp, _, _, _, id = UnitBuff("player", i)
+        local name, _, tex, count, _, dur, exp, _, _, _, id = UnitBuff("player", i)
         if not name then break end
         if id then
             auraCount[id], auraDur[id], auraExp[id] = count or 0, dur or 0, exp or 0
-            auraByName[name] = id
+            auraByName[Norm(name)] = id
+            if tex then auraByIcon[tex:lower()] = id end
         end
     end
 end
@@ -439,6 +465,12 @@ local function CheckAura(icon, force)
         if not id and it.buffNames then
             for n in pairs(it.buffNames) do
                 if auraByName[n] then id = auraByName[n] break end
+            end
+        end
+        -- buff renamed by the server too: fall back to the buff's icon
+        if not id and it.buffIcons then
+            for t in pairs(it.buffIcons) do
+                if auraByIcon[t] then id = auraByIcon[t] break end
             end
         end
     else
@@ -499,7 +531,7 @@ local function Resolve(icon)
         for slot = 11, 12 do
             local id = GetInventoryItemID("player", slot)
             if id and D.RING[id] then return id, slot, D.RING[id], nil, D.ICD[id] or 60, id end
-            local base = id and D.NAMES[GetItemInfo(id) or ""]
+            local base = BaseItem(id)
             if base and D.RING[base] then return id, slot, D.RING[base], nil, D.ICD[base] or 60, id, true end
         end
         return
@@ -510,7 +542,7 @@ local function Resolve(icon)
     if icon.kind == "trinket" then
         local buff, multi = D.PROC[id], D.MULTI[id]
         if buff or multi then return id, slot, buff, multi, D.ICD[id] or 45, id end
-        local base = D.NAMES[GetItemInfo(id) or ""]
+        local base = BaseItem(id)
         if base and (D.PROC[base] or D.MULTI[base]) then
             return id, slot, D.PROC[base], D.MULTI[base], D.ICD[base] or 45, id, true
         end
@@ -545,13 +577,20 @@ local function SetItem(icon)
                    buff = buff, buffs = multi, stack = buff and D.STACKS[buff], icd = icd, kind = icon.kind }
             if byName then
                 it.byName = true
-                it.buffName = buff and GetSpellInfo(buff)
-                it.stackName = it.stack and GetSpellInfo(it.stack)
+                it.buffName = buff and Norm(GetSpellInfo(buff))
+                it.stackName = it.stack and Norm(GetSpellInfo(it.stack))
+                it.buffIcons = {}
+                local function icon(b)
+                    local t = select(3, GetSpellInfo(b))
+                    if t then it.buffIcons[t:lower()] = true end
+                end
+                if buff then icon(buff) end
                 if multi then
                     it.buffNames = {}
                     for b in pairs(multi) do
                         local n = GetSpellInfo(b)
-                        if n then it.buffNames[n] = true end
+                        if n then it.buffNames[Norm(n)] = true end
+                        icon(b)
                     end
                 end
             end
@@ -1202,6 +1241,29 @@ SlashCmdList.TRINKETBUDDY = function(msg)
     elseif cmd == "save" and arg ~= "" then ns.SaveProfile(arg)
     elseif cmd == "load" and arg ~= "" then ns.LoadProfile(arg)
     elseif cmd == "delete" and arg ~= "" then ns.DeleteProfile(arg)
+    elseif cmd == "items" or cmd == "debug" then
+        -- what each icon tracks; helps when a server item is not recognised
+        for _, slot in ipairs(ns.ORDER) do
+            local icon = icons[slot]
+            local it = icon.item
+            local useSlot = icon.useSlot or slot
+            local id = GetInventoryItemID("player", useSlot)
+            local name = id and GetItemInfo(id)
+            if not id then
+                print(format("  %s: empty", icon.label))
+            else
+                local how = not it and "not cached yet" or (it.buff or it.buffs) and (it.byName and "matched by name" or "known id")
+                    or it.usable and "on-use only" or "|cffff4444no proc found|r"
+                print(format("  %s: %s (id %d, ilvl %s) - %s%s", icon.label, name or "?", id,
+                    it and it.ilvl or "?", how, it and it.icd > 0 and (", cooldown " .. it.icd .. "s") or ""))
+            end
+        end
+        print("  Active buffs:")
+        for i = 1, 40 do
+            local n, _, _, _, _, _, _, _, _, _, sid = UnitBuff("player", i)
+            if not n then break end
+            print(format("    %s (spell %s)", n, sid or "?"))
+        end
     elseif cmd == "profiles" then
         local list = ns.ProfileList()
         Print(#list > 0 and ("Profiles: " .. table.concat(list, ", ")) or "No saved profiles.")
@@ -1211,5 +1273,6 @@ SlashCmdList.TRINKETBUDDY = function(msg)
         print("  |cffffff00/tb unlock|r, |cffffff00lock|r, |cffffff00move|r - move icons with the mouse")
         print("  |cffffff00/tb save / load / delete <name>|r, |cffffff00/tb profiles|r - profiles")
         print("  |cffffff00/tb reset|r - back to defaults (reloads UI, profiles are kept)")
+        print("  |cffffff00/tb items|r - show what each icon tracks (for unknown server items)")
     end
 end
